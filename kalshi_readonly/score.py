@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_DOWN
 
 from kalshi_readonly.fees import live_schedule
 
-DO_NOT_PLACE = "Finance Engineer may place under the caps with confirm true"
+DO_NOT_PLACE = "Chief Financial Officer may place under the caps with confirm true"
 LONGSHOT_NET_CENTS = Decimal(8)
 MAKER_NEAR_CENTS = Decimal("2")
 _DAY = Decimal(24)
