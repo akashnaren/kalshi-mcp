@@ -1,4 +1,4 @@
-# Finance Engineer Grok Bot routine
+# Chief Financial Officer Grok Bot routine
 
 Paste the block below into the Grok Bot routine. Point the bot at `node dist/index.js`.
 

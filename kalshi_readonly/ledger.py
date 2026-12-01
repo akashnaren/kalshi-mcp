@@ -1,7 +1,7 @@
 """Append-only decision ledger and the week / life-to-date stats on it.
 
 The file lives under plugin-writable state (`KALSHI_STATE_DIR`, default
-`~/.local/state/kalshi`). Finance Engineer mirrors that file to
+`~/.local/state/kalshi`). Chief Financial Officer mirrors that file to
 `/workspace/state/kalshi/ledger/decisions.jsonl`. History is never rewritten.
 A later outcome is a new line with `parent_id`.
 """
@@ -634,7 +634,7 @@ APPEND_DECISION_TOOL = {
         "Does not place, cancel, or amend an order. Does not rewrite earlier lines. "
         "A settlement or exit is a new line with action outcome and parent_id. "
         "Writes under plugin state (KALSHI_STATE_DIR, default ~/.local/state/kalshi/ledger/decisions.jsonl). "
-        "Finance Engineer mirrors that file to /workspace/state/kalshi/ledger/decisions.jsonl. "
+        "Chief Financial Officer mirrors that file to /workspace/state/kalshi/ledger/decisions.jsonl. "
         "place and skip need id, as_of (ISO with timezone, Pacific Time expected), ticker, side, "
         "corr_group, category, belief_conf, model_sources, evidence_summary, gates_passed, gates_failed, "
         "failed_gate (null for place), logic_path, and rank_source. "

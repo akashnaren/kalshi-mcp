@@ -205,7 +205,7 @@ FIND_BEST_TOOL = {
         "Without beliefs, returns a short research queue and no recommendations. "
         "A later scan page that is rate limited sets rate_limited true and keeps pages already fetched. "
         "Does not place, cancel, amend, or decrease. "
-        "The Finance Engineer may place a surviving row under the caps with confirm true."
+        "The Chief Financial Officer may place a surviving row under the caps with confirm true."
     ),
     "inputSchema": {
         "type": "object",

@@ -2,7 +2,7 @@
 
 Kalshi Trade API v2 MCP over stdio (`kalshi-mcp-v1-readonly-fleet`). Read tools cover exchange status, markets, cash, positions, and a ranked list of small-stake ideas. Trade tools place, cancel, amend, or decrease one order. They are gated behind `KALSHI_SAFE_MODE`. They are not absent from v1.
 
-Fleet default is `KALSHI_SAFE_MODE=1`. `tools/list` then omits `place_order`, `cancel_order`, `amend_order`, and `decrease_order`, and those handlers still refuse the call. The Finance Engineer harness (`harness/SKILL.md`) is the only policy that sets `KALSHI_SAFE_MODE=0`, and only on the Finance Engineer host. There is no separate Kalshi role harness. There is no deposit tool, no withdraw tool, and no auto-trading tool. `find_best_bets` never places an order.
+Fleet default is `KALSHI_SAFE_MODE=1`. `tools/list` then omits `place_order`, `cancel_order`, `amend_order`, and `decrease_order`, and those handlers still refuse the call. The Chief Financial Officer harness (`harness/SKILL.md`) is the only policy that sets `KALSHI_SAFE_MODE=0`, and only on the Chief Financial Officer host. There is no separate Kalshi role harness. There is no deposit tool, no withdraw tool, and no auto-trading tool. `find_best_bets` never places an order.
 
 ## Run
 
@@ -74,7 +74,7 @@ A second run of the same commit prints `already installed` and does not rebuild.
 
 ## Install as a Cursor plugin
 
-Cursor hosts read `.cursor-plugin/plugin.json` (`kalshi-readonly`, version `0.3.0`). Root `plugin.json` and `mcp.json` stay in place. Skills are under `skills/`. The Finance Engineer checklist is `harness/SKILL.md`. Stdio launch for the Cursor plugin is root `mcp.json`: command `python3`, args `${PLUGIN_ROOT}/server.py`, env `KALSHI_API_KEY_ID`, `KALSHI_PRIVATE_KEY_PATH`, `KALSHI_PRIVATE_KEY_PEM`, and `KALSHI_SAFE_MODE` (default on). No secrets are committed.
+Cursor hosts read `.cursor-plugin/plugin.json` (`kalshi-readonly`, version `0.3.0`). Root `plugin.json` and `mcp.json` stay in place. Skills are under `skills/`. The Chief Financial Officer checklist is `harness/SKILL.md`. Stdio launch for the Cursor plugin is root `mcp.json`: command `python3`, args `${PLUGIN_ROOT}/server.py`, env `KALSHI_API_KEY_ID`, `KALSHI_PRIVATE_KEY_PATH`, `KALSHI_PRIVATE_KEY_PEM`, and `KALSHI_SAFE_MODE` (default on). No secrets are committed.
 
 This repository is not published to the Cursor Marketplace or cursor.directory. Publishing is out of scope. Until then, use the IDE `mcp.json` entry below, or the Grok Bot command in the next section.
 
@@ -119,14 +119,14 @@ Set these in the host env, not on the command line:
 
 Omit the path env vars when `~/.secrets/kalshi/key_id` and `private.pem` already exist for that user. Do not commit those files.
 
-Finance Engineer override, and only that host. `harness/SKILL.md` owns the decision. Do not add a second Kalshi role harness. On the box, use Refresh above instead of a hand-run `npm install`. Install, in order:
+Chief Financial Officer override, and only that host. `harness/SKILL.md` owns the decision. Do not add a second Kalshi role harness. On the box, use Refresh above instead of a hand-run `npm install`. Install, in order:
 
 1. From a git checkout, `scripts/refresh-host.sh --dest /home/box/mcp/kalshi-mcp-main <sha>` so that tree matches the commit. `--dry-run` prints the plan and writes nothing. A checkout you are editing still uses `npm run build` in that checkout.
 2. Point the host at `node /absolute/path/to/kalshi-mcp/dist/index.js` with `KALSHI_SAFE_MODE=0`.
 3. Restart the host. The Node process answers MCP `initialize` before the Python worker finishes `tools/list`, then `tools/list` waits for that list. The list is fixed for the life of the process (`listChanged` is false). A restart that leaves no live `dist/index.js` shows up as Not connected. Rebuild and restart so the host spawns the process again.
 4. Prove the new process with `tools/list`. It must include `fe_routine`, `find_best_bets`, `place_order`, `cancel_order`, `amend_order`, and `decrease_order`. stderr from the entry includes `safeMode=off` and those names. `exchange_status` is the cheap public call that the worker can reach Kalshi. It does not place.
 
-The Finance Engineer sleeve sets `KALSHI_SAFE_MODE=0` and restarts the host. `place_order`, `cancel_order`, `amend_order`, and `decrease_order` then show up. Every one of those calls still needs `confirm: true`. Opening risk still has to fit the caps: about $2 until Kalshi fill history shows the sleeve is profitable, hard max $15, at most 15% of the sleeve in one market, and at most 30% in one `corr_group`. There is no withdraw tool and no deposit tool. The daily and end-of-day prompt is `fe_routine` and `harness/fe-grok-bot-routine.md`.
+The Chief Financial Officer sleeve sets `KALSHI_SAFE_MODE=0` and restarts the host. `place_order`, `cancel_order`, `amend_order`, and `decrease_order` then show up. Every one of those calls still needs `confirm: true`. Opening risk still has to fit the caps: about $2 until Kalshi fill history shows the sleeve is profitable, hard max $15, at most 15% of the sleeve in one market, and at most 30% in one `corr_group`. There is no withdraw tool and no deposit tool. The daily and end-of-day prompt is `fe_routine` and `harness/fe-grok-bot-routine.md`.
 
 ```json
 {
@@ -144,7 +144,7 @@ The Finance Engineer sleeve sets `KALSHI_SAFE_MODE=0` and restarts the host. `pl
 }
 ```
 
-`"KALSHI_SAFE_MODE": "0"` in the block above is the Finance Engineer host only. Every other host stays at `"1"`. Restart after you change it so the tool list reloads. `listChanged` stays false for the life of the process.
+`"KALSHI_SAFE_MODE": "0"` in the block above is the Chief Financial Officer host only. Every other host stays at `"1"`. Restart after you change it so the tool list reloads. `listChanged` stays false for the life of the process.
 
 ## Cursor
 
@@ -220,7 +220,7 @@ HTTP 429 and 503 are tried at most 5 times. A `Retry-After` value is honored up 
 
 `fee_cents_est` is the official schedule for the suggested role. `GET /series/{ticker}` supplies `fee_type` and `fee_multiplier` (and `fee_waiver_expiration_time` when that field is present) and the result is cached for the process. `quadratic` has no maker fee. `quadratic_with_maker_fees` uses the 0.0175 maker rate. `quadratic_with_combo_maker_fees` uses a 0.5 maker factor. A failed series call falls back to the prefix catalog: taker `ceil(M_taker * 0.07 * C * P * (1-P) * 100)` cents, maker `ceil(M_maker * 0.0175 * C * P * (1-P) * 100)`. At P=0.50, C=1, M_taker=1 the raw taker amount is 1.75 cents and the round-up is 2 cents. NFL, MLB, Fed, and CPI are usually M_taker=1 and M_maker=1. Weather (`KXHIGH`) is M_taker=1 and M_maker=0 by inference, because those series are absent from the Non-Standard table. Some crypto year-end series (`KXBTCY`, `KXETHY`) are 0/0. An unlisted series stays taker 1 and maker 0. On that fallback, a payload `fee_multiplier` (also `series_fee_multiplier` or `fee_multiplier_fp`) overrides both sides. Days to resolution use `expected_expiration_time`. `close_time` is the fallback when that forecast is missing, because `close_time` can move earlier when `can_close_early` is set. `edge_net_cents` subtracts that taker dome, half the spread, and a depth haircut (0 when the ask shows at least 3 contracts, otherwise the shortfall capped at 2 cents). `maker_flag` is true when `side_exec` is `maker`. `hold_to_res_default` is true when days to resolution are at most 7 and the round-trip fee is larger than the remaining edge. There is no settlement fee and no fixed take-profit percent. `wx_gap_pp` is copied onto the row only when a belief passes it. It is not an entry gate.
 
-Every response includes `places_orders: false` and the sentence `Finance Engineer may place under the caps with confirm true`. The tool still does not place. Each ranked row reports `gates_passed` and `gates_failed` (empty on a pass), plus `edge_net_cents` after the taker fee dome (`ceil(M_taker * 0.07 * contracts * price * (1 - price))` cents), `flb_band`, `kelly_frac` of 0.25, `stake_mode`, `side_exec` / `SIDE_EXEC`, `days_to_res` / `DAYS_TO_RES`, `spread_cents`, `depth_at_ask`, `fee_cents_est`, `m_taker`, `m_maker`, `fee_m_source`, `corr_group_hint`, and `hold_to_res_default` / `HOLD_TO_RES_DEFAULT`. `min_edge` (default 0.08) is probability points and is separate from `edge_net_cents`. A row with `edge_net_cents` at or below 0 is dropped after the fee, the spread, and the depth haircut. A taker quote in the `<10¢` band is dropped unless the belief sets `allow_longshot` true, `edge_net_cents` is at least 8, and the suggested stake is forced to $2. A `10–25¢` quote uses `stake_mode` `fixed_2` and caps `suggested_max_dollars_risked` at $2. Lifetime volume of at least 1000 passes; 24h `min_volume` is the weaker proxy, and both numbers are on the row. A maker quote whose taker fee is within 2 cents sorts 0.0001 ahead of an equal score. The displayed score stays the formula. `max_price` defaults to 0.84, the hard ceiling, so a 50¢–84¢ contract with edge is eligible. The previous default of 0.50 hid that band; pass `max_price` 0.50 to restore it. The Finance Engineer routine is `fe_routine` and `harness/fe-grok-bot-routine.md`.
+Every response includes `places_orders: false` and the sentence `Chief Financial Officer may place under the caps with confirm true`. The tool still does not place. Each ranked row reports `gates_passed` and `gates_failed` (empty on a pass), plus `edge_net_cents` after the taker fee dome (`ceil(M_taker * 0.07 * contracts * price * (1 - price))` cents), `flb_band`, `kelly_frac` of 0.25, `stake_mode`, `side_exec` / `SIDE_EXEC`, `days_to_res` / `DAYS_TO_RES`, `spread_cents`, `depth_at_ask`, `fee_cents_est`, `m_taker`, `m_maker`, `fee_m_source`, `corr_group_hint`, and `hold_to_res_default` / `HOLD_TO_RES_DEFAULT`. `min_edge` (default 0.08) is probability points and is separate from `edge_net_cents`. A row with `edge_net_cents` at or below 0 is dropped after the fee, the spread, and the depth haircut. A taker quote in the `<10¢` band is dropped unless the belief sets `allow_longshot` true, `edge_net_cents` is at least 8, and the suggested stake is forced to $2. A `10–25¢` quote uses `stake_mode` `fixed_2` and caps `suggested_max_dollars_risked` at $2. Lifetime volume of at least 1000 passes; 24h `min_volume` is the weaker proxy, and both numbers are on the row. A maker quote whose taker fee is within 2 cents sorts 0.0001 ahead of an equal score. The displayed score stays the formula. `max_price` defaults to 0.84, the hard ceiling, so a 50¢–84¢ contract with edge is eligible. The previous default of 0.50 hid that band; pass `max_price` 0.50 to restore it. The Chief Financial Officer routine is `fe_routine` and `harness/fe-grok-bot-routine.md`.
 
 ## Decision ledger
 
@@ -228,7 +228,7 @@ Every response includes `places_orders: false` and the sentence `Finance Enginee
 
 The ledger is append-only JSONL. A later settlement is a new line with `action` `outcome` and `parent_id`. The server never rewrites an earlier line. The latest outcome for a `parent_id` is the one that counts.
 
-Plugin path: `KALSHI_STATE_DIR` (default `~/.local/state/kalshi`) plus `ledger/decisions.jsonl`. `KALSHI_LEDGER_PATH` overrides that file. Finance Engineer mirrors it to `/workspace/state/kalshi/ledger/decisions.jsonl`. `summarize_decisions` regenerates `stats-weekly-YYYY-Www.json` and `stats-ltd.json` beside the ledger. Those two files are rewritten. The JSONL is not.
+Plugin path: `KALSHI_STATE_DIR` (default `~/.local/state/kalshi`) plus `ledger/decisions.jsonl`. `KALSHI_LEDGER_PATH` overrides that file. Chief Financial Officer mirrors it to `/workspace/state/kalshi/ledger/decisions.jsonl`. `summarize_decisions` regenerates `stats-weekly-YYYY-Www.json` and `stats-ltd.json` beside the ledger. Those two files are rewritten. The JSONL is not.
 
 `summarize_decisions` reports `n_places`, `n_skips`, and `n_resolved` from the lines on disk. `hit_rate` is wins divided by wins plus losses, and it is null when that denominator is 0. `roi_after_fees` is realized pnl divided by parent stake, and it is null when stake is missing. Brier and log-score are null until 20 binary outcomes. N under 10 is counts and P&L only (`claim_level` `counts_and_pnl_only`). N under 30 labels Bürgi maker/taker and the fee dome as external priors and does not treat them as this sleeve's track record. Concurrent corr_group percent is null because sleeve cash is not on the ledger.
 
@@ -238,7 +238,7 @@ Plugin path: `KALSHI_STATE_DIR` (default `~/.local/state/kalshi`) plus `ledger/d
 
 `KALSHI_SAFE_MODE=1` advertises 8 tools: `exchange_status`, `list_markets`, `find_best_bets`, `append_decision`, `summarize_decisions`, `cash_or_positions`, `fe_routine`, `list_open_orders`.
 
-`KALSHI_SAFE_MODE=0` adds `place_order`, `cancel_order`, `amend_order`, and `decrease_order` (12 tools). Mutations stay behind safe mode, the same as before. Fleet hosts stay at 8. The Finance Engineer host is the one that carries 12. A host that caps a server near 10 tools should keep safe mode on everywhere except that host.
+`KALSHI_SAFE_MODE=0` adds `place_order`, `cancel_order`, `amend_order`, and `decrease_order` (12 tools). Mutations stay behind safe mode, the same as before. Fleet hosts stay at 8. The Chief Financial Officer host is the one that carries 12. A host that caps a server near 10 tools should keep safe mode on everywhere except that host.
 
 ## Trade
 
@@ -260,7 +260,7 @@ Cancels and decreases do not add risk and are not size-capped. An amend that wou
 - Calling one of those handlers anyway returns an error and does not hit the network.
 - `list_open_orders` stays registered. It is a signed GET of resting orders.
 
-The Finance Engineer harness is the only unlock. After that host sets `KALSHI_SAFE_MODE=0`, restart it so `tools/list` reloads. Every mutating call still requires `confirm` to be the boolean `true`. `false`, `"true"`, `1`, and a missing confirm are refused before auth and before HTTP. The confirm flag is not copied into the Kalshi body. Fleet hosts do not set `0`.
+The Chief Financial Officer harness is the only unlock. After that host sets `KALSHI_SAFE_MODE=0`, restart it so `tools/list` reloads. Every mutating call still requires `confirm` to be the boolean `true`. `false`, `"true"`, `1`, and a missing confirm are refused before auth and before HTTP. The confirm flag is not copied into the Kalshi body. Fleet hosts do not set `0`.
 
 | Tool | Kalshi route | Required arguments |
 | --- | --- | --- |
