@@ -29,6 +29,12 @@ Public market reads do not need an API key. Portfolio and order calls sign each 
 | `decrease_order` | Reduce one resting order. Requires safe mode off and `confirm` set to true. |
 | `transfer_between_shards` | Move funds between two shards of the same account. Requires safe mode off and `confirm` set to true. |
 
+`find_best_bets` will not recommend a price at or above 0.85. `max_price` defaults to that ceiling, so a contract from 50 to 84 cents can still rank. The previous default of 0.50 hid that band. Pass a lower `max_price` to narrow it.
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `max_price` | 0.84 | 0.05 to 0.84 |
+
 ## Requirements
 
 - Python 3.11 or newer
