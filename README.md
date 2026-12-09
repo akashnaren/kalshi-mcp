@@ -91,12 +91,6 @@ In `~/.gemini/settings.json`, point `args` at `server.py` in your clone. The key
 2. For Cursor and VS Code, copy `.env.example` to `.env` and set `KALSHI_API_KEY_ID` and `KALSHI_PRIVATE_KEY_PATH`. Those two clients load that file through `envFile`. Claude Code, Claude Desktop, Codex, and Gemini CLI do not. Put the same two names in the environment.
 3. Public market reads (`exchange_status`, `list_markets`) work with no key. Portfolio and order calls sign each request. The private key is used only to sign. It is not logged and not returned.
 
-## Safe Mode
-
-`KALSHI_SAFE_MODE` defaults to on. Only `0`, `false`, `no`, and `off` turn it off. While it is on, `tools/list` omits the order and shard-transfer tools, and calling one of those handlers returns an error without reaching the network. Restart the client after you change it. There is no command-line flag.
-
-Order and transfer tools also require `confirm` to be boolean true. The server does not set it. `corr_group` is required on `place_order` and `amend_order`. Cancels and decreases do not add risk. Opening size stays at the default until at least three closing trades show a positive net, and prices under 25 cents stay at that default. The hard maximum cannot be raised. One market defaults to 15% of the sleeve, and one `corr_group` is at most 30%. New notional per UTC day is capped. A shard transfer is capped at that same hard maximum. There is no deposit tool and no withdraw tool.
-
 ## Tools
 
 | Tool | Purpose |
