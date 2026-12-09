@@ -1,8 +1,90 @@
-# kalshi-readonly
+# Kalshi MCP
 
-Kalshi Trade API v2 MCP over stdio (`kalshi-mcp-v1-readonly-fleet`). Read tools cover exchange status, markets, cash, positions, and a ranked list of small-stake ideas. Trade tools place, cancel, amend, or decrease one order. They are gated behind `KALSHI_SAFE_MODE`. They are not absent from v1.
+Stdio MCP server (`kalshi-readonly`) for the Kalshi Trade API v2: market reads, portfolio reads, and confirm-gated orders.
 
-Fleet default is `KALSHI_SAFE_MODE=1`. `tools/list` then omits `place_order`, `cancel_order`, `amend_order`, and `decrease_order`, and those handlers still refuse the call. The Chief Financial Officer harness (`harness/SKILL.md`) is the only policy that sets `KALSHI_SAFE_MODE=0`, and only on the Chief Financial Officer host. There is no separate Kalshi role harness. There is no deposit tool, no withdraw tool, and no auto-trading tool. `find_best_bets` never places an order.
+## Setup
+
+Python 3.11 or newer (`requires-python` in `pyproject.toml`; CI runs 3.12). Node.js 20 or newer (`engines` in `package.json`) only if you use the Node entry under Grok Bot. The Python server needs `cryptography==41.0.7` from `requirements.txt`.
+
+```bash
+git clone https://github.com/akashnaren/kalshi-mcp.git
+cd kalshi-mcp
+python3 -m pip install -r requirements.txt
+```
+
+Create an API key in Kalshi account settings, under API Keys. The settings page is https://kalshi.com/account/profile. The official steps are https://docs.kalshi.com/getting_started/api_keys. This server signs with RSA-PSS and SHA-256, so choose an RSA key. Save the key id and the private-key PEM. Kalshi shows the private key only once.
+
+```bash
+cp .env.example .env
+```
+
+Set `KALSHI_API_KEY_ID` to the key id and `KALSHI_PRIVATE_KEY_PATH` to the PEM file. The server reads the process environment. It does not load `.env` itself, so put the same values in the client `env` block below, or export them in the shell. If `KALSHI_API_KEY_ID` and `KALSHI_API_KEY_ID_PATH` are both unset, `~/.secrets/kalshi/key_id` is used when that file exists. If `KALSHI_PRIVATE_KEY_PATH` and `KALSHI_PRIVATE_KEY_PEM` are both unset, `~/.secrets/kalshi/private.pem` is used when that file exists.
+
+Public market reads (`exchange_status`, `list_markets`) work without a key. Portfolio and order calls need one.
+
+`KALSHI_SAFE_MODE` defaults to on. `.env.example` sets it to `1`. Missing, empty, and any value other than `0`, `false`, `no`, or `off` stay on. While it is on, the server is read-only: `tools/list` omits `place_order`, `cancel_order`, `amend_order`, and `decrease_order`, and those handlers still refuse the call. Set `KALSHI_SAFE_MODE=0` to turn it off. There is no command-line flag. Restart the client after you change it.
+
+Cursor uses `~/.cursor/mcp.json` or a project `.cursor/mcp.json`. Claude Desktop uses `claude_desktop_config.json` (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/.config/Claude/claude_desktop_config.json` on Linux). Paste this into either file and replace the paths. It matches root `mcp.json`, which a plugin host launches as `python3` and `${PLUGIN_ROOT}/server.py` with the same env names.
+
+```json
+{
+  "mcpServers": {
+    "kalshi-readonly": {
+      "command": "python3",
+      "args": ["/absolute/path/to/kalshi-mcp/server.py"],
+      "env": {
+        "KALSHI_API_KEY_ID": "your-key-id",
+        "KALSHI_PRIVATE_KEY_PATH": "/absolute/path/to/private.pem",
+        "KALSHI_PRIVATE_KEY_PEM": "",
+        "KALSHI_SAFE_MODE": "1"
+      }
+    }
+  }
+}
+```
+
+Quick check from the clone, with no key. `server.py` speaks MCP on stdin and stdout and waits for a host. This sends `initialize`, then `tools/list`. The names should include `exchange_status` and `list_markets` and omit `place_order`.
+
+```bash
+python3 - <<'PY'
+import json, subprocess, sys
+
+proc = subprocess.Popen(
+    [sys.executable, "server.py"],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+)
+
+def rpc(msg):
+    body = json.dumps(msg).encode()
+    proc.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    proc.stdin.flush()
+    headers = {}
+    while True:
+        line = proc.stdout.readline()
+        if line in (b"\r\n", b"\n"):
+            break
+        key, _, value = line.decode().partition(":")
+        headers[key.strip().lower()] = value.strip()
+    return json.loads(proc.stdout.read(int(headers["content-length"])))
+
+init = rpc({
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2024-11-05",
+        "capabilities": {},
+        "clientInfo": {"name": "check", "version": "0"},
+    },
+})
+print(init["result"]["serverInfo"])
+listed = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+print([tool["name"] for tool in listed["result"]["tools"]])
+proc.stdin.close()
+proc.wait(timeout=5)
+PY
+```
 
 ## Run
 
@@ -78,7 +160,7 @@ Cursor hosts read `.cursor-plugin/plugin.json` (`kalshi-readonly`, version `0.3.
 
 This repository is not published to the Cursor Marketplace or cursor.directory. Publishing is out of scope. Until then, use the IDE `mcp.json` entry below, or the Grok Bot command in the next section.
 
-`server.py` puts its own directory on `sys.path` before importing the package, so a host can launch it from another working directory. That includes Python's safe path (`python3 -P`). Do not paste the private key into chat. Do not set `confirm` unless Akash has confirmed that order.
+`server.py` puts its own directory on `sys.path` before importing the package, so a host can launch it from another working directory. That includes Python's safe path (`python3 -P`). Do not paste the private key into chat. Do not set `confirm` unless you mean to send that order.
 
 ## Grok Bot
 
@@ -126,7 +208,7 @@ Chief Financial Officer override, and only that host. `harness/SKILL.md` owns th
 3. Restart the host. The Node process answers MCP `initialize` before the Python worker finishes `tools/list`, then `tools/list` waits for that list. The list is fixed for the life of the process (`listChanged` is false). A restart that leaves no live `dist/index.js` shows up as Not connected. Rebuild and restart so the host spawns the process again.
 4. Prove the new process with `tools/list`. It must include `fe_routine`, `find_best_bets`, `place_order`, `cancel_order`, `amend_order`, and `decrease_order`. stderr from the entry includes `safeMode=off` and those names. `exchange_status` is the cheap public call that the worker can reach Kalshi. It does not place.
 
-The Chief Financial Officer sleeve sets `KALSHI_SAFE_MODE=0` and restarts the host. `place_order`, `cancel_order`, `amend_order`, and `decrease_order` then show up. Every one of those calls still needs `confirm: true`. Opening risk still has to fit the caps: about $2 until Kalshi fill history shows the sleeve is profitable, hard max $15, at most 15% of the sleeve in one market, and at most 30% in one `corr_group`. There is no withdraw tool and no deposit tool. The daily and end-of-day prompt is `fe_routine` and `harness/fe-grok-bot-routine.md`.
+Setting `KALSHI_SAFE_MODE=0` and restarting the host registers `place_order`, `cancel_order`, `amend_order`, and `decrease_order`. Every one of those calls still needs `confirm: true`. Opening risk still has to fit the configurable caps in Trade. There is no withdraw tool and no deposit tool. `fe_routine` is a daily and end-of-day prompt. It does not trade. The same text is in `harness/fe-grok-bot-routine.md`.
 
 ```json
 {
@@ -173,11 +255,11 @@ The Chief Financial Officer sleeve sets `KALSHI_SAFE_MODE=0` and restarts the ho
 | `exchange_status` | Public exchange status, plus Washington region attestation (`expires_at`, `expires_in_hours`, `expired`) from the note on disk. `washington_attestation` is null with a reason when that note is missing. `build_sha` is the first 12 characters of `DEPLOYED_SHA` at the install root, or `unknown` when that file is missing or invalid. The process reads the file once at startup |
 | `list_markets` | Public markets for liquid singles. Default `limit` 25, `status=open`, `mve_filter=exclude`, `liquid=true` (drop null yes bid and yes ask). Follows an empty page up to 4 times. Optional `cursor`, `series_ticker`, `event_ticker`. `ticker` is one market via `GET /markets/{ticker}` and includes `result` plus settlement fields Kalshi sent. List rows include those fields when present, plus `volume_fp`, `volume_24h_fp`, and dollar quotes. `volume` is filled from `volume_fp` when the legacy integer is absent. `category` is a client prefix filter (sports, weather, politics, elections, entertainment, crypto, macro, other), not a Kalshi parameter. `mve_filter=all` and `liquid=false` and `status=any` widen the page |
 | `shard_balances` | Each exchange shard id and dollar balance for this account (`GET /portfolio/balance` `balance_breakdown`, or subaccount balances summed by shard). Does not transfer |
-| `transfer_between_shards` | Move dollars between two shards of this same account (`POST /portfolio/intra_exchange_instance_transfer`). Hidden until safe mode is off. Requires `confirm: true`. Amount is at most $15. Does not deposit, withdraw, or transfer to another account |
+| `transfer_between_shards` | Move dollars between two shards of this same account (`POST /portfolio/intra_exchange_instance_transfer`). Hidden until safe mode is off. Requires `confirm: true`. Amount is capped by the same hardcoded per-trade ceiling. Does not deposit, withdraw, or transfer to another account |
 | `append_decision` | Validate one place, skip, or outcome and append it to the JSONL ledger. Does not trade. Does not rewrite history. `flb_band` allowed values: `<10¢`, `10–25¢`, `25–75¢`, `75–90¢`, `≥90¢` (`>=90¢` accepted). `rank_source` allowed values: `find_best_bets`, `fe_manual` |
 | `summarize_decisions` | Week and life-to-date stats from that ledger only. Does not invent N |
 | `find_best_bets` | Read-only rank. See Bets. Does not place orders. Rows include `edge_net_cents`, `flb_band`, `kelly_frac`, `stake_mode`, `side_exec`, `days_to_res`, `spread_cents`, `depth_at_ask`, `fee_cents_est`, `corr_group_hint`, and `hold_to_res_default`. `rate_limited` is true when a later scan page hit the retry budget |
-| `fe_routine` | Daily and end-of-day prompt for the Chief Financial Officer. Does not trade |
+| `fe_routine` | Daily and end-of-day prompt. Does not trade |
 | `cash_or_positions` | Cash and positions. `include`: `balance`, `cash`, `positions`, `both` (default), or `fills`. Optional `limit` (default 50) |
 | `list_open_orders` | Resting orders only (`status=resting`). Optional `ticker`, `limit` (default 100), `cursor`, `subaccount`. Read. No confirm |
 | `place_order` | One order. Hidden until safe mode is off. Requires `confirm: true` |
@@ -220,7 +302,7 @@ HTTP 429 and 503 are tried at most 5 times. A `Retry-After` value is honored up 
 
 `fee_cents_est` is the official schedule for the suggested role. `GET /series/{ticker}` supplies `fee_type` and `fee_multiplier` (and `fee_waiver_expiration_time` when that field is present) and the result is cached for the process. `quadratic` has no maker fee. `quadratic_with_maker_fees` uses the 0.0175 maker rate. `quadratic_with_combo_maker_fees` uses a 0.5 maker factor. A failed series call falls back to the prefix catalog: taker `ceil(M_taker * 0.07 * C * P * (1-P) * 100)` cents, maker `ceil(M_maker * 0.0175 * C * P * (1-P) * 100)`. At P=0.50, C=1, M_taker=1 the raw taker amount is 1.75 cents and the round-up is 2 cents. NFL, MLB, Fed, and CPI are usually M_taker=1 and M_maker=1. Weather (`KXHIGH`) is M_taker=1 and M_maker=0 by inference, because those series are absent from the Non-Standard table. Some crypto year-end series (`KXBTCY`, `KXETHY`) are 0/0. An unlisted series stays taker 1 and maker 0. On that fallback, a payload `fee_multiplier` (also `series_fee_multiplier` or `fee_multiplier_fp`) overrides both sides. Days to resolution use `expected_expiration_time`. `close_time` is the fallback when that forecast is missing, because `close_time` can move earlier when `can_close_early` is set. `edge_net_cents` subtracts that taker dome, half the spread, and a depth haircut (0 when the ask shows at least 3 contracts, otherwise the shortfall capped at 2 cents). `maker_flag` is true when `side_exec` is `maker`. `hold_to_res_default` is true when days to resolution are at most 7 and the round-trip fee is larger than the remaining edge. There is no settlement fee and no fixed take-profit percent. `wx_gap_pp` is copied onto the row only when a belief passes it. It is not an entry gate.
 
-Every response includes `places_orders: false` and the sentence `Chief Financial Officer may place under the caps with confirm true`. The tool still does not place. Each ranked row reports `gates_passed` and `gates_failed` (empty on a pass), plus `edge_net_cents` after the taker fee dome (`ceil(M_taker * 0.07 * contracts * price * (1 - price))` cents), `flb_band`, `kelly_frac` of 0.25, `stake_mode`, `side_exec` / `SIDE_EXEC`, `days_to_res` / `DAYS_TO_RES`, `spread_cents`, `depth_at_ask`, `fee_cents_est`, `m_taker`, `m_maker`, `fee_m_source`, `corr_group_hint`, and `hold_to_res_default` / `HOLD_TO_RES_DEFAULT`. `min_edge` (default 0.08) is probability points and is separate from `edge_net_cents`. A row with `edge_net_cents` at or below 0 is dropped after the fee, the spread, and the depth haircut. A taker quote in the `<10¢` band is dropped unless the belief sets `allow_longshot` true, `edge_net_cents` is at least 8, and the suggested stake is forced to $2. A `10–25¢` quote uses `stake_mode` `fixed_2` and caps `suggested_max_dollars_risked` at $2. Lifetime volume of at least 1000 passes; 24h `min_volume` is the weaker proxy, and both numbers are on the row. A maker quote whose taker fee is within 2 cents sorts 0.0001 ahead of an equal score. The displayed score stays the formula. `max_price` defaults to 0.84, the hard ceiling, so a 50¢–84¢ contract with edge is eligible. The previous default of 0.50 hid that band; pass `max_price` 0.50 to restore it. The Chief Financial Officer routine is `fe_routine` and `harness/fe-grok-bot-routine.md`.
+Every response includes `places_orders: false` and the sentence `Chief Financial Officer may place under the caps with confirm true`. The tool still does not place. Each ranked row reports `gates_passed` and `gates_failed` (empty on a pass), plus `edge_net_cents` after the taker fee dome (`ceil(M_taker * 0.07 * contracts * price * (1 - price))` cents), `flb_band`, `kelly_frac` of 0.25, `stake_mode`, `side_exec` / `SIDE_EXEC`, `days_to_res` / `DAYS_TO_RES`, `spread_cents`, `depth_at_ask`, `fee_cents_est`, `m_taker`, `m_maker`, `fee_m_source`, `corr_group_hint`, and `hold_to_res_default` / `HOLD_TO_RES_DEFAULT`. `min_edge` (default 0.08) is probability points and is separate from `edge_net_cents`. A row with `edge_net_cents` at or below 0 is dropped after the fee, the spread, and the depth haircut. A taker quote in the `<10¢` band is dropped unless the belief sets `allow_longshot` true, `edge_net_cents` is at least 8, and the suggested stake is forced to $2. A `10–25¢` quote uses `stake_mode` `fixed_2` and caps `suggested_max_dollars_risked` at $2. Lifetime volume of at least 1000 passes; 24h `min_volume` is the weaker proxy, and both numbers are on the row. A maker quote whose taker fee is within 2 cents sorts 0.0001 ahead of an equal score. The displayed score stays the formula. `max_price` defaults to 0.84, the hard ceiling, so a 50¢–84¢ contract with edge is eligible. The previous default of 0.50 hid that band; pass `max_price` 0.50 to restore it. `fe_routine` is the daily and end-of-day prompt. It does not trade.
 
 ## Decision ledger
 
@@ -228,9 +310,9 @@ Every response includes `places_orders: false` and the sentence `Chief Financial
 
 The ledger is append-only JSONL. A later settlement is a new line with `action` `outcome` and `parent_id`. The server never rewrites an earlier line. The latest outcome for a `parent_id` is the one that counts.
 
-Plugin path: `KALSHI_STATE_DIR` (default `~/.local/state/kalshi`) plus `ledger/decisions.jsonl`. `KALSHI_LEDGER_PATH` overrides that file. Chief Financial Officer mirrors it to `/workspace/state/kalshi/ledger/decisions.jsonl`. `summarize_decisions` regenerates `stats-weekly-YYYY-Www.json` and `stats-ltd.json` beside the ledger. Those two files are rewritten. The JSONL is not.
+The ledger file is `KALSHI_STATE_DIR` (default `~/.local/state/kalshi`) plus `ledger/decisions.jsonl`. `KALSHI_LEDGER_PATH` overrides that file. `summarize_decisions` regenerates `stats-weekly-YYYY-Www.json` and `stats-ltd.json` beside the ledger. Those two files are rewritten. The JSONL is not.
 
-`summarize_decisions` reports `n_places`, `n_skips`, and `n_resolved` from the lines on disk. `hit_rate` is wins divided by wins plus losses, and it is null when that denominator is 0. `roi_after_fees` is realized pnl divided by parent stake, and it is null when stake is missing. Brier and log-score are null until 20 binary outcomes. N under 10 is counts and P&L only (`claim_level` `counts_and_pnl_only`). N under 30 labels Bürgi maker/taker and the fee dome as external priors and does not treat them as this sleeve's track record. Concurrent corr_group percent is null because sleeve cash is not on the ledger.
+`summarize_decisions` reports `n_places`, `n_skips`, and `n_resolved` from the lines on disk. `hit_rate` is wins divided by wins plus losses, and it is null when that denominator is 0. `roi_after_fees` is realized pnl divided by parent stake, and it is null when stake is missing. Brier and log-score are null until 20 binary outcomes. N under 10 is counts and P&L only (`claim_level` `counts_and_pnl_only`). N under 30 labels Bürgi maker/taker and the fee dome as external priors and does not treat them as this account's track record. Concurrent corr_group percent is null because account cash is not on the ledger.
 
 `find_best_bets` puts `gates_passed` and `gates_failed` on each recommendation. A scored skip is a row on `skipped` with `failed_gate`. The research queue is unchanged: no beliefs is not a decision tree.
 
@@ -242,17 +324,18 @@ Plugin path: `KALSHI_STATE_DIR` (default `~/.local/state/kalshi`) plus `ledger/d
 
 ## Trade
 
-Opening risk is capped in process. The server does not set `confirm` for you.
+Opening risk is capped in process. The server does not set `confirm` for you. These caps are configurable defaults. A blank or invalid value keeps the built-in default. The per-trade ceiling and the corr_group fraction are hardcoded limits: a higher setting is ignored.
 
-| Cap | Default |
+| Cap | Variable |
 | --- | --- |
-| Stake | $2 until fill history shows the sleeve is profitable. Prices under 25 cents stay at $2 |
-| Hard max | $15 per trade. A setting above 15 is ignored |
-| One market | 15% of the $71 sleeve |
-| One corr_group | 30% of the sleeve. `corr_group` is required on opening risk (`place_order`, and `amend_order` because an amend is checked as new risk). Missing, empty, and `none` are refused. Mutually exclusive children share one group. Examples: `nfl_week_N`, `city_weather_YYYYMMDD`, `fed_meeting_YYYYMM`. A full co-resolution matrix is later |
-| New notional per UTC day | $10 |
+| Sleeve size | `KALSHI_SLEEVE_DOLLARS` |
+| Default stake | `KALSHI_DEFAULT_DOLLARS_PER_TRADE` |
+| Hard max per trade | `KALSHI_MAX_DOLLARS_PER_TRADE` |
+| One market | `KALSHI_MAX_SLEEVE_FRACTION` of the sleeve |
+| One corr_group | `KALSHI_MAX_GROUP_FRACTION` of the sleeve. `corr_group` is required on opening risk (`place_order`, and `amend_order` because an amend is checked as new risk). Missing, empty, and `none` are refused. Mutually exclusive children share one group. Examples: `nfl_week_N`, `city_weather_YYYYMMDD`, `fed_meeting_YYYYMM`. A full co-resolution matrix is later |
+| New notional per UTC day | `KALSHI_MAX_DAILY_NOTIONAL` |
 
-Cancels and decreases do not add risk and are not size-capped. An amend that would increase risk is capped. Size above the $2 default requires at least three closing trades and a positive net on this account.
+Cancels and decreases do not add risk and are not size-capped. An amend that would increase risk is capped. Size above the default stake requires a profitable fill history on the account. That check is hardcoded.
 
 `KALSHI_SAFE_MODE` defaults to on. Missing, empty, `1`, `true`, `yes`, `on`, and any other value keep it on. Only `0`, `false`, `no`, and `off` turn it off. While it is on:
 
@@ -274,7 +357,7 @@ The Chief Financial Officer harness is the only unlock. After that host sets `KA
 
 `time_in_force` is `fill_or_kill`, `good_till_canceled`, or `immediate_or_cancel`. The maker path is `time_in_force=good_till_canceled` and `post_only=true`. `post_only` with `fill_or_kill` or `immediate_or_cancel` is refused here. Kalshi also rejects a `post_only` order that would cross, so a maker flag cannot silently take. `self_trade_prevention_type` is `taker_at_cross` or `maker`. `expiration_time` is only valid with `good_till_canceled`. `reduce_only` is only valid with `immediate_or_cancel` and does not require `corr_group`. Pass `client_order_id` yourself when you want dedup. This server does not invent one.
 
-A successful `place_order` echoes `role` (`maker` when `post_only` is true, otherwise `taker`), `fee_cents_est` from the series catalog on the ticker (unlisted maker M is 0; NFL, Fed, and CPI maker M is 1), `flb_band` for the entry price (`price` on a bid, `1 - price` on an ask), `edge_net_cents` when the caller passes it (the server does not invent one), `corr_group`, `order_id`, and `day_spend_remaining` from the live book against the soft $10 UTC-day cap. `fe_routine` does not invent that remaining figure. Size above $2 still needs a profitable Kalshi fill history. If the ack already shows a fill, one `fill` line is appended to the decision ledger for that audit. The line does not raise the $2 cap. There is no withdraw and no deposit.
+A successful `place_order` echoes `role` (`maker` when `post_only` is true, otherwise `taker`), `fee_cents_est` from the series catalog on the ticker (unlisted maker M is 0; NFL, Fed, and CPI maker M is 1), `flb_band` for the entry price (`price` on a bid, `1 - price` on an ask), `edge_net_cents` when the caller passes it (the server does not invent one), `corr_group`, `order_id`, and `day_spend_remaining` from the live book against the daily notional cap. `fe_routine` does not invent that remaining figure. Size above the default stake still needs a profitable Kalshi fill history. If the ack already shows a fill, one `fill` line is appended to the decision ledger for that audit. The line does not raise the default stake. There is no withdraw and no deposit.
 
 Optional place fields: `client_order_id`, `expiration_time`, `post_only`, `reduce_only`, `cancel_order_on_pause`, `subaccount`, `order_group_id`, `exchange_index`.
 
