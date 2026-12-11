@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from kalshi_readonly.recommend import FIND_BEST_TOOL, find_best_bets
+from kalshi_readonly.recommend import FIND_BEST_TOOL, find_best_bets, recommend_from_records
 from kalshi_readonly.routine import FE_ROUTINE, fe_routine
 from kalshi_readonly.score import (
+    Options,
     depth_haircut_cents,
     edge_net_cents,
     fee_dome_cents,
@@ -16,6 +17,7 @@ from kalshi_readonly.score import (
     hold_to_res_default,
     maker_fee_cents,
     parse_beliefs,
+    parse_options,
     series_fees,
     taker_longshot_allowed,
 )
@@ -266,10 +268,53 @@ def test_taker_longshot_needs_the_flag_the_edge_and_a_two_dollar_stake(monkeypat
     assert thin["counts"]["skipped_edge"] == 0
 
 
-def test_max_price_default_is_documented_as_the_hard_ceiling() -> None:
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "| `max_price` | 0.84 | 0.05 to 0.84 |" in readme
-    assert "previous default of 0.50" in readme
+def _ceiling_quote(ask: str) -> dict:
+    """A quote with no series hyphen, so fee lookup stays off the network."""
+    return {
+        "now": NOW.isoformat(),
+        "markets": [
+            _market(
+                "CEIL",
+                event_ticker="ECEIL",
+                yes_ask_dollars=ask,
+                yes_bid_dollars=ask,
+                no_ask_dollars="0.9900",
+            )
+        ],
+        "beliefs": [
+            {
+                "ticker": "CEIL",
+                "side": "yes",
+                "confidence": "0.99",
+                "evidence": "ceiling check",
+            }
+        ],
+    }
+
+
+def test_max_price_default_is_the_hard_ceiling() -> None:
+    ceiling = parse_options({}).max_price
+    assert ceiling == Decimal("0.84")
+    assert Options().max_price == ceiling
+
+    accepted = parse_options({"max_price": format(ceiling, "f")})
+    assert accepted.max_price == ceiling
+    kept = recommend_from_records(_ceiling_quote(format(ceiling, "f")))
+    assert kept["filters"]["max_price"] == format(ceiling, "f")
+    assert [row["ticker"] for row in kept["recommendations"]] == ["CEIL"]
+    assert kept["counts"]["skipped_price"] == 0
+
+    probes = (ceiling + Decimal("0.0001"), Decimal("0.85"))
+    for price in probes:
+        raw = format(price, "f")
+        with pytest.raises(RuntimeError, match="max_price"):
+            parse_options({"max_price": raw})
+        with pytest.raises(RuntimeError, match="max_price"):
+            find_best_bets({"max_price": raw}, now=NOW)
+        blocked = recommend_from_records(_ceiling_quote(raw))
+        assert blocked["recommendations"] == []
+        assert blocked["counts"]["skipped_price"] == 1
+        assert blocked["skipped"][0]["failed_gate"] == "price_band"
 
 
 def test_lifetime_volume_passes_when_the_24h_proxy_does_not(monkeypatch) -> None:
